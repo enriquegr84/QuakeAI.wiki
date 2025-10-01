@@ -78,5 +78,5 @@ SimulateMove(pNode, graph);
 
 All the simulations are updated at 60 Hertz (0.0166 milliseconds) and performed exactly the same way as the character would do in-game. We have decomposed the simulations in different game actions:
 
-•	Movement simulation. From the open list we take a new node to process. We set up the physics world with the character controller placed at the node position and simulate the movement in all directions. 
+• Movement simulation. From the open list we take a new node to process. We set up the physics world with the character controller placed at the node position and simulate the movement in all directions. 
 If the physics system doesn’t detect that the character is on the ground, we simulate the character falling in the current direction until we touch the ground or the simulation time expires. If the character controller has landed on ground, we continue the movement simulation otherwise we skip it. Notice that we have a vector which stores all the positions during the simulation and only when player is on ground it takes the interpolation. That is because in QuakePhysic class, the character controller is uniformly updated in 4 steps (60 Hertz / 4) and that creates interpolated positions from which we will only take on ground positions for further processing.
