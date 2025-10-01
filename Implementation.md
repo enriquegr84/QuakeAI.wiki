@@ -150,3 +150,86 @@ if (pNode != pEndNode)
             PathingArc* pArc = new PathingArc(GetNewArcID(), AT_PUSH, pEndNode, totalTime);
 ```
 
+• Teleporter simulation. A teleporter is a structural element that gets a character to certain spots in the map instantaneously. In the trigger actor node list, we take the trigger teleport actors and simulate them as spawning positions at the teleporter target.
+
+```cpp
+if (pItemActor->GetComponent<TeleporterTrigger>(TeleporterTrigger::Name).lock())
+{
+   std::shared_ptr<TeleporterTrigger> pTeleporterTrigger =
+       pItemActor->GetComponent<TeleporterTrigger>(TeleporterTrigger::Name).lock();
+
+   pClosestNode->RemoveArcs();
+   triggerNodes[pClosestNode] = pItemActor->GetId();
+   SimulateTriggerTeleport(pClosestNode, pTeleporterTrigger->GetTarget(), graph);
+}
+```
+
+The simulation consists on placing the character at the target destination and if it hasn’t land on ground, we apply the gravity force until it lands on a ground node that isn’t the teleporter actor. In that case, we add a new arc of teleporting type indicating the goal node, the time it took to reach the goal and the transitions.
+
+```cpp
+PathingNode* pEndNode = graph->FindClosestNode(transform.GetTranslation());
+if (pNode != pEndNode)
+{
+   if (pEndNode != NULL && pNode->FindArc(pEndNode) == NULL)
+   {
+	if (pEndNode->GetActorId() == INVALID_ACTOR_ID || 
+            pNode->GetActorId() != pEndNode->GetActorId())
+	{
+              PathingArc* pArc = new PathingArc(GetNewArcID(), AT_TELEPORT, pEndNode, totalTime);
+```
+
+• Jump simulation. From the closed list we take all the processed nodes and consider only those which aren’t trigger actors. We set up the physics world with the character controller placed at the calculated node position and simulate the jumps in all directions. We apply the required push force to jump and simulate gravity force against the jump force. 
+
+```cpp
+gamePhysics->Fall(mPlayerActor->GetId(), fall);
+gamePhysics->Move(mPlayerActor->GetId(), jump);
+gamePhysics->Jump(mPlayerActor->GetId(), jump);
+gamePhysics->OnUpdate(mSimulationStep);
+```
+
+We store the landing node and check that it isn’t the starting node. Next, we want to verify that the jump can be successfully reproduced by performing the same jump from the starting node in direction to the previously calculated landing node. If the new jump has reached or is close to the previous landing node then we create a new arc of jumping type, alongside with their transitions.
+
+```cpp
+//we store the jump if we find a landing node
+if (Length(pEndNode->GetPosition() - transform.GetTranslation()) <= PATHING_DEFAULT_NODE_TOLERANCE)
+{
+   PathingArc* pNewArc = new PathingArc(GetNewArcID(), AT_JUMP, pEndNode, totalTime);
+   pNode->AddArc(pNewArc);
+```
+
+• Fall simulation. From the closed list we take all the processed nodes and consider only those which aren’t trigger actors. We set up the physics world with the character controller placed at the calculated node position and move in all directions. 
+
+```cpp
+Normalize(direction);
+gamePhysics->Move(mPlayerActor->GetId(), direction * mMoveSpeed);
+gamePhysics->SetGravity(mPlayerActor->GetId(), mGravity);
+gamePhysics->OnUpdate(mSimulationStep);
+```
+
+If the character is not touching ground right after we have moved it, then we are in a falling simulation. We only need to apply the gravity force while moving the character in the same direction.
+
+```cpp
+fall[AXIS_X] = direction[AXIS_X] * mFallSpeed[AXIS_X];
+fall[AXIS_Z] = direction[AXIS_Z] * mFallSpeed[AXIS_Z];
+fall[AXIS_Y] = -mFallSpeed[AXIS_Y];
+
+gamePhysics->Fall(mPlayerActor->GetId(), fall);
+gamePhysics->OnUpdate(mSimulationStep);
+```
+
+We store the falling ending node and check that it isn’t the starting node. Next, we want to verify that the fall can be successfully reproduced by performing the same falling simulation from the starting node in direction to the previously calculated falling ending node. If the new fall has reached or is close to the previous falling ending node then we create a new arc of falling type, alongside with their transitions.
+
+```cpp
+//we store the falling action if we find a landing node
+if (Length(pEndNode->GetPosition() - transform.GetTranslation()) <= PATHING_DEFAULT_NODE_TOLERANCE)
+{
+   PathingArc* pNewArc = new PathingArc(GetNewArcID(), AT_FALL, pEndNode, totalTime);
+   pNode->AddArc(pNewArc);
+```
+
+At this point we have completed the waypoint graph for pathfinding, but we still need to compute visibility data, create transitions and group nodes in clusters. 
+
+
+
+
+
