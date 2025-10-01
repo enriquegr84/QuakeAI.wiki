@@ -705,3 +705,43 @@ void BulletCharacterController::updateState()
 
 The UpdateActionPlan function contains the logic which decides when to advance in the plan path. If the destination node contains any actor, then we need to make sure that we always reach that actor by checking the scalar product from the path plan nodes direction vector with the current player direction vector. In case that it doesn’t contain any actor we also check that the current distance to the destination node is below a threshold. Notice that this last check could miss any actor item and that is why we didn’t apply it for the first case.
 
+```cpp
+Vector3<float> fromNode = mCurrentPlanArc->GetNode()->GetPosition() - mCurrentPlayerData.plan.node->GetPosition();
+Vector3<float> toNode = mCurrentPlanArc->GetNode()->GetPosition() - currentPosition;
+if (mCurrentPlanArc->GetNode()->GetActorId() != INVALID_ACTOR_ID)
+{
+   if (Dot(fromNode, toNode) < 0)
+   {
+        updatedActionPlan = true;
+   }
+}
+else if (Length(toNode) <= nodeMargin || Dot(fromNode, toNode) < 0)
+{
+   updatedActionPlan = true;
+}
+```
+
+At this point, we need to update the velocity vector which represents player direction and speed, and the fall vector which represents gravity direction and force. For that purpose, we have defined the speed parameters for each action; jumping (normal or through triggers); falling and running. The player can only be in one of these three action states, and they are updated visually and physically by triggering its corresponding event.
+The way that physics of the character works is not always reflected with the character visualization because of the physics limitations that we only apply the yaw rotation, even though visually it is also updated the pitch rotation. The TransformComponent of the PlayerActor class is used for rotation synchronization between the physical and visual character. PhysicComponent of the PlayerActor class is used for movement synchronization between the physical and visual character. Both synchronizations are updated in the SyncActorDelegate function of the Scene class, but it will only be applied once it has triggered their events, for rotation, jumping, falling or running. Finally, we only need to update the PlayerActor and the AI PlayerView with the new state.
+
+```cpp
+QuakeAIManager* aiManager =
+   dynamic_cast<QuakeAIManager*>(GameLogic::Get()->GetAIManager());
+if (aiManager)
+{
+   if (updatedActionPlan)
+       aiManager->UpdatePlayerView(mPlayerId, mCurrentPlayerData, false);
+   else
+       aiManager->UpdatePlayerView(mPlayerId, mCurrentPlayerData);
+}
+
+mRespawnTimeMs = 0;
+EventManager::Get()->TriggerEvent(
+   std::make_shared<EventDataRotateActor>(mPlayerId, mYawSmooth, mPitch));
+
+pPlayerActor->UpdateTimers(deltaMs);
+pPlayerActor->UpdateWeapon(deltaMs);
+pPlayerActor->UpdateMovement(velocity, fall);
+```
+
+The last action we need to update is firing the weapon which only happens if the player is on ground, it isn’t switching to a different weapon and it has a valid target to shoot. For weapons which have a low cooldown we do a simple raycast testing from the players’ position to the opponent’s position and if it hits then we will update the TransformComponent with the new rotation and change the player’s action to ACTION_ATTACK, so the players UpdateWeapon function can trigger the firing event. For weapons which have a longer cooldown, we do an additional test with the rocket bounding box shape, the convex sweep will make sure that there is nothing in the calculated trajectory that can collide against the projectile. The projectile is a hidden actor that sets its location and rotation vector relative to the pivoting eye and its constantly being updated so that the convex sweep function of the physics system can apply the correct shape transformation. It is also used for visualization debugging purposes.
