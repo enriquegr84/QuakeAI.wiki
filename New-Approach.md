@@ -11,6 +11,8 @@ Initially it will allocate nodes for every item in the map as well as respawn po
 <img width="886" height="547" alt="image" src="https://github.com/user-attachments/assets/bd33beec-1f70-488e-b7fe-d6ff6534b979" />
 [Video link](https://youtu.be/9Q3pRobNtNs)
 Video link: https://youtu.be/9Q3pRobNtNs
+https://www.youtube.com/watch?v=9Q3pRobNtNs
+
 
 Once we have created all the necessary nodes, we can start the physics simulation for full map processing with all the added nodes plus new ones that will be created during the simulation. Overall, the process took around 5-6 hours to be completed with a last generation computer specs. The AI Editor tool also allows partial map processing in which we can add new nodes to the map that will be only processed against the clusters that we have manually selected. Of course, this takes significantly less time than full map processing.
 
