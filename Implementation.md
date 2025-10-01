@@ -16,3 +16,47 @@ struct GraphNode
    std::vector<ClusterNode> clusters;
    std::vector<VisibleNode> visibles;
 ```
+
+The arc node has an id, a weight which is used to size the arc in terms of travelling time (in seconds), an arc type based on the game actions such as move, fall, jump, teleport or jumppad push, and a unique node to which is connected. As we mentioned, the transition has a discrete list of positions, weights and a list of nodes which represent the closest node to every position in the list and is used for checking visibility.
+
+```cpp
+struct ArcNode
+{
+   int id;
+   unsigned short type;
+   unsigned short nodeid;
+   float weight;
+
+   std::vector<float> weights;
+   std::vector<unsigned short> nodes;
+   std::vector<Vec3> positions;
+```
+
+Cluster and Actor pathing classes are another important precomputed data in which we have stored the paths to the accessible clusters and actors for all the nodes in the map. Cluster pathing has a type which can be either jumping or moving, a target node which belongs to the cluster destination and a transition node which is the next node to go. Actor pathing has the same data as cluster pathing but adds the targeted item id.
+
+```cpp
+struct GraphCluster
+{
+   unsigned short id;
+   unsigned short node;
+
+   std::vector<unsigned short> nodes;
+   std::map<unsigned short, unsigned short> nodeActors;
+   std::map<unsigned short, unsigned short> visibles;
+```
+
+The waypoint graph is created via physics simulation for a particular character shape. We have implemented the CreatePathingMap function in QuakeAIManager class which is a flooding algorithm for generating and connecting waypoints to every part of the virtual world based on the different actions that a character controller can do such as moving, jumping or falling. First, we need a set of starting points distributed along the map so that the algorithm can reach every accessible area of the map. This can be done in QuakeAIEditorView class by selecting the create map option which by default adds nodes for each item available in the map as well as the respawn spots. It also allows us to manually place nodes which are important for reaching key areas. After completing the initial setup, we can now proceed to start the physics simulation calling the SimulatePathing function in QuakeAIManager class. 
+
+```cpp
+//map generation via physics simulation
+void QuakeAIManager::CreatePathingMap(ActorId playerId, 
+const PathingNodeVec& pathingNodes, std::shared_ptr<PathingGraph>& graph)
+{
+   SimulatePathing(graph);
+
+   //save checkpoint
+   std::wstring levelPath = L"ai/quake/" + 
+ToWideString(Settings::Get()->Get("selected_world")) + L"/map.bin";
+   GameLogic::Get()->GetAIManager()->SaveGraph(
+FileSystem::Get()->GetPath(ToString(levelPath.c_str())), graph);
+```
