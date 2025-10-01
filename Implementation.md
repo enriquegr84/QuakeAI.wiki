@@ -56,9 +56,9 @@ const PathingNodeVec& pathingNodes, std::shared_ptr<PathingGraph>& graph)
 
    //save checkpoint
    std::wstring levelPath = L"ai/quake/" + 
-ToWideString(Settings::Get()->Get("selected_world")) + L"/map.bin";
+       ToWideString(Settings::Get()->Get("selected_world")) + L"/map.bin";
    GameLogic::Get()->GetAIManager()->SaveGraph(
-FileSystem::Get()->GetPath(ToString(levelPath.c_str())), graph);
+       FileSystem::Get()->GetPath(ToString(levelPath.c_str())), graph);
 ```
 
 We create the waypoint map according to the character controller physic system. At every simulation step. It simulates character actions such as move, jump or fall that can create new waypoints nodes in the open set for further analysis. As the name suggests, the open set are nodes on the ground added during the move simulation that will be processed later, and the closed set are used to keep track of the already processed nodes. 
@@ -66,13 +66,13 @@ We create the waypoint map according to the character controller physic system. 
 ```cpp
 while (!mOpenSet.empty())
 {
-	// grab the candidate
-	PathingNode* pNode = mOpenSet.front();
-        SimulateMove(pNode, graph);
+     // grab the candidate
+     PathingNode* pNode = mOpenSet.front();
+     SimulateMove(pNode, graph);
 
-	// we have processed this node so remove it from the open set
-	mClosedSet.push_back(pNode);
-	mOpenSet.erase(mOpenSet.begin());
+     // we have processed this node so remove it from the open set
+     mClosedSet.push_back(pNode);
+     mOpenSet.erase(mOpenSet.begin());
 }
 ```
 
@@ -84,9 +84,9 @@ If the physics system doesn’t detect that the character is on the ground, we s
 ```cpp
 if (!isOnGround)
 {
-        isOnGround = true;
-        transform = gamePhysics->GetTransform(mPlayerActor->GetId());
-        movements.push_back({ transform, isOnGround });
+    isOnGround = true;
+    transform = gamePhysics->GetTransform(mPlayerActor->GetId());
+    movements.push_back({ transform, isOnGround });
 }
 else gamePhysics->GetInterpolations(mPlayerActor->GetId(), movements);
 ```
@@ -103,8 +103,7 @@ if (!collision.has_value() || actorId != INVALID_ACTOR_ID)
     if (!Cliff((*itMove).first.GetTranslation()) &&
 	!CheckPenetration(mPlayerActor->GetId(), (*itMove).first.GetTranslation()))
     {
-	PathingNode* pNewNode = new PathingNode(
-	GetNewNodeID(),INVALID_ACTOR_ID, (*itMove).first.GetTranslation());
+	PathingNode* pNewNode = new PathingNode(GetNewNodeID(),INVALID_ACTOR_ID, (*itMove).first.GetTranslation());
 ```
 
 If it hasn’t found any collision, then we add a new pathing node to the graph, and it will add an arc of moving or falling type which connects the new created node with the starting node if its length is within a minimum and a maximum specified range. The arc will also include the interpolated transitions and weights.
@@ -565,11 +564,144 @@ if (transitionNodes[index]->IsVisibleNode(otherTransitionNodes[otherIndex]))
    //lets check that we are in the visibile time frame
    if (visibilityIt != playerVisibility.end() && visibilityIt->first >= playerVisibleTime)
    {
-       visibilityIt->second.moveDistance += Length(otherTransitionPositions[otherIndex] - transitionPositions[index]) * currentWeight;
-       visibilityIt->second.moveHeight += (transitionPositions[index][AXIS_Y] - otherTransitionPositions[otherIndex][AXIS_Y]) * currentWeight;
+       visibilityIt->second.moveDistance += 
+          Length(otherTransitionPositions[otherIndex] - transitionPositions[index]) * currentWeight;
+       visibilityIt->second.moveHeight += 
+          (transitionPositions[index][AXIS_Y] - otherTransitionPositions[otherIndex][AXIS_Y]) * currentWeight;
        visibilityIt->second.moveTime += currentWeight;
    }
 }
 ```
 
 Next, we use visibility information to calculate the inflicted damage from both players with their available weapons in the CalculateDamage function. We make sure that the weapon is either available or already taken by the player, then we advance the weight (or time) until the moment it can be used, for example, if the player is switching the weapon it takes 0.5 secs. As we know, every weapon has their own specifications that is, the gauntlet and the lightning gun has a limited attack range, the machine gun and the shotgun has some deviation degrees which makes the bullets or pellets spread, and projectile weapons such as rocket launcher, grenade launcher and plasma gun are more effective to specific range distances, particularly the rocket launcher is better used in high grounds. With all this data, we can now calculate the total shot count for each average distance and therefore how much damage it causes.
+
+```cpp
+case WP_LIGHTNING:
+
+// lets assign a firing threshold
+if (visible.second.moveTime > 0.1f)
+{
+   if (visible.second.moveDistance <= 800)
+   {
+        shotCount = (int)ceil(visible.second.moveTime / fireTime);
+	shotCount = shotCount > ammo ? ammo : shotCount;
+	ammo -= shotCount;
+	playerData.damage[weapon - 1] += damage * shotCount;
+   }
+}
+```
+
+Though we have already updated the player’s inventory in the PickupItems function, we still need to calculate the value of all the picked-up items. For each item that we have taken, we calculate a heuristic based on the travelled distance to get the item (the shortest the better), the quality of the item, the amount gained, and how important it is based on the player status.
+Finally, we can calculate the heuristic which represents the real simulation value for both players. The CalculateHeuristic function is calculated based on three main pieces of information that we have obtained so far. The value of the items that the players have picked up during the simulation; The damage that the players have inflicted on each other using their best weapon; The health/armor and weapon status from both players to determine each player’s will of combat. We sum up all these values for a player and do the same for the other player, and if we subtract them, then we obtain the final heuristic.
+Once we have returned from the Simulation function, we need to store the heuristic and the selected weapon for the decision-making process. Also note that there are multiple sections instead of only one in which the same Simulation is carried out. That is because besides the evaluated clusters from each player we also need to add each current player’s paths that we do store using the code ULLONG_MAX.
+
+```cpp
+if (otherPlayerDataIn.valid)
+{
+   PlayerData player(playerDataIn);
+   PlayerData otherPlayer(otherPlayerDataIn);
+   Simulation(evaluation, gameItems, player, playerPathPlan, playerPathOffset, 
+	otherPlayer, otherPlayerPathPlan, otherPlayerPathOffset);
+   playerSimulations[ULLONG_MAX] = player.heuristic;
+   playerWeaponSimulations[ULLONG_MAX] = 
+       (unsigned short)player.weapon << 8 | (unsigned short)otherPlayer.weapon;
+```
+
+In the QuakeAIManager class definition we can find 8 simulations functions separated in two groups, one for analysis purposes that we use in QuakeAIAnalyzer which is much slower, and the other is optimized for runtime simulations. Both groups execute the same logic, but the difference is that for analysis we use a lot of dynamic memory to display useful information. 
+
+```cpp
+// Analysis simulation
+bool SimulatePlayerGuessingDecision(…);
+bool SimulatePlayerGuessings(…);
+bool SimulatePlayerGuessing(…);
+bool SimulatePlayerDecision(…);
+
+// Runtime simulation
+bool SimulatePlayerGuessingDecision(…);
+bool SimulatePlayerGuessings(…);
+bool SimulatePlayerGuessing(…);
+bool SimulatePlayerDecision(…);
+```
+
+• Decision. As we have discussed, the implementation consists on executing conservative minimax decision-making when the player’s health/armor condition is critical or weapon disadvantage and needs to play safe, and average decision-making for trying to engage in reasonable combats. This is done for the player that we are evaluating for making a decision, for the other player we simply run the average algorithm.
+The minimax algorithm in which the player explores for every action what is the worst possible action from the opponent player and based on it decides what is the best action for the player to take. There is only one depth level for deciding what is the best action among them because of the runtime limitations.
+When it comes down to average decision-making, we can think of this as a 2D matrix with row-column representing each players action and each cell contains the heuristic simulation. At the end of the row or column (depending on the player we are evaluating) we calculate the average, compare with the other averages and take the best of them. Since it is possible that there can be multiple actions which ends in the same cluster, we have implemented an optimization which runs the conservative minimax decision-making to guarantee that we are taking the best decision out of them.
+
+```cpp
+void PerformDecisionMaking(…);
+void PerformGuessingMaking(…);
+```
+
+Now, all it remains is to run one last time the simulation of the best outcome, advance the plan the total time that the process took to be executed for both players, and update the PlayerView and the PlayerGuessView with both players simulations outcome. The PlayerView is a class which communicates the decision-making results to the acting agent by sending an updated plan which needs to be in sync with the current agents plan. That is why we advance the path plan the weight (time) of decision-making process execution.
+
+<ins>_Acting_</ins>. The QuakeAIView exposes the decision-making intelligence through the agent’s actions. The OnUpdate method dictates how the agent carries out the different actions, such as running, falling, jumping, changing weapon and shooting. As we have mentioned, it works with the PlayerView class to communicate both sides, the decision-making and the agent. It updates the current players’ state and that includes inventory, weapon, health/armor status and pathing plan.
+
+```cpp
+std::shared_ptr<PlayerActor> pPlayerActor(
+   std::dynamic_pointer_cast<PlayerActor>(GameLogic::Get()->GetActor(mPlayerId).lock()));
+if (!pPlayerActor) 
+   return;
+
+QuakeAIManager* aiManager = dynamic_cast<QuakeAIManager*>(GameLogic::Get()->GetAIManager());
+if (pPlayerActor->GetState().moveType != PM_DEAD)
+{
+    mCurrentPlayerData.Update(pPlayerActor);
+```
+
+The action plan gets updated every update step only if the player is on ground or in the air. It may happen that the player has moved through a teleport or being pushed by the jumpad in which case we need to advance the action plan to the targeted node. The other cases will check through the PlayerView if there is any decision-making update and if the current action plan can be updated with the new decision. The CanUpdateActionPlan function makes sure the new plan id is not the same as the current one, and that there is no valuable item very close to the player in the current plan which the new plan ignores. Before the current plan gets updated to the new one, we check that it connects with a nearby node from the current plan. If it doesn’t connect, then we do the other way around and check if the current player action node connects with a nearby node from the decision-making plan. There is a last attempt to force the connection if both checks have failed, and that is executing the path finder for a close area (it must be executed with real time constraint). If it is possible to update the action plan, then we call UpdatePlayerItems function for updating players’ item plan and UpdatePlayerWeapon function for selecting the right weapon in the current context. 
+
+```cpp
+PlayerView playerView;
+aiManager->GetPlayerView(mPlayerId, playerView);
+if (playerView.isUpdated)
+{
+   if (CanUpdateActionPlan(playerView.simulation))
+   {
+	…
+
+        UpdatePlayerItems(playerView.simulation);
+        UpdatePlayerWeapon(playerView);
+
+        return updatedActionPlan;
+```
+
+Regardless of the outcome, we will advance the player’s pathing plan (either the new one or the current one). We make a distinction between jumping (including trigger push and teleport) and running. Both calculates the direction in the same way as a straight line from current node to target, since that is how we have done the pathing simulation. The differences are that while the player is running, we must check if the player is stuck, in which case we will invalidate the current plan. On the other hand, for jumping we make sure that this is being executed only one time. 
+
+```cpp
+if (mCurrentPlanArc)
+   direction = mCurrentPlanArc->GetNode()->GetPosition() - currentPosition;
+else
+   direction = mCurrentPlayerData.plan.node->GetPosition() - currentPosition;	
+
+Normalize(direction);
+mYaw = atan2(direction[1], direction[0]) * (float)GE_C_RAD_TO_DEG;
+```
+
+The Yaw variable stores the result of the direction calculation and notice that there is another YawSmooth variable which will create a smoother camera transition between the current players direction and the new calculated one. When we reach the target node, we either need to change direction to the next node or if we are in the end, then we stop moving. As we know from the AI Map editor, nodes are very tightly connected, and it must be very precise when landing on the destination node. It must be very close to the destination point, following exactly the same trajectory as in the simulation and no unexpected behavior can happen, such as falling or getting stuck in a wall. As you recall, we have split the physics character update in four interpolated transformations per game step and that gives us the necessary precision for proper character movement. Otherwise, if we only apply a unique update the character will miss the landing destination point. The character controller is updated in the updateState function from the QuakePhysic class:
+
+```cpp
+///BulletCharacterController
+void BulletCharacterController::updateAction(btCollisionWorld* collisionWorld, btScalar deltaTime)
+{
+	preStep(collisionWorld);
+	playerStep(collisionWorld, deltaTime / 4.f);
+	updateState();
+
+	…
+
+void BulletCharacterController::updateState()
+{
+   …
+   Vector3<float> currentPosition = transform.GetTranslation();
+   if (!aiView->UpdateActionPlan(currentPosition, 0.5f))
+   {
+       if (updatedActionPlan)
+	   aiManager->UpdatePlayerView(mPlayerId, aiView->GetActionPlayer(), false);
+
+	return;
+   }
+    …
+```
+
+The UpdateActionPlan function contains the logic which decides when to advance in the plan path. If the destination node contains any actor, then we need to make sure that we always reach that actor by checking the scalar product from the path plan nodes direction vector with the current player direction vector. In case that it doesn’t contain any actor we also check that the current distance to the destination node is below a threshold. Notice that this last check could miss any actor item and that is why we didn’t apply it for the first case.
+
