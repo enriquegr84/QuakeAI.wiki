@@ -9,9 +9,9 @@ We have built an AI Editor tool which is designed to assist us with generating t
 Initially it will allocate nodes for every item in the map as well as respawn points, as we can appreciate in the video below, but also it will allow us to create our own nodes, especially for areas which can be difficult to reach or do have conflictive geometry for the simulation. As an example, in the following picture we have created nodes that are slightly off from the edge from both sides and that was necessary so the physics simulation could connect the nodes through jumping. 
 
 <img width="886" height="547" alt="image" src="https://github.com/user-attachments/assets/bd33beec-1f70-488e-b7fe-d6ff6534b979" />
-[Video link](https://youtu.be/9Q3pRobNtNs)
-Video link: https://youtu.be/9Q3pRobNtNs
 
+
+https://youtu.be/9Q3pRobNtNs
 
 https://www.youtube.com/watch?v=9Q3pRobNtNs
 
