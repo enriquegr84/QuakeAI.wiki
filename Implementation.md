@@ -68,7 +68,7 @@ while (!mOpenSet.empty())
 {
 	// grab the candidate
 	PathingNode* pNode = mOpenSet.front();
-SimulateMove(pNode, graph);
+        SimulateMove(pNode, graph);
 
 	// we have processed this node so remove it from the open set
 	mClosedSet.push_back(pNode);
@@ -84,10 +84,69 @@ If the physics system doesn’t detect that the character is on the ground, we s
 ```cpp
 if (!isOnGround)
 {
-isOnGround = true;
-transform = gamePhysics->GetTransform(mPlayerActor->GetId());
-movements.push_back({ transform, isOnGround });
+        isOnGround = true;
+        transform = gamePhysics->GetTransform(mPlayerActor->GetId());
+        movements.push_back({ transform, isOnGround });
 }
 else gamePhysics->GetInterpolations(mPlayerActor->GetId(), movements);
-
 ```
+
+Once we have checked that the character is on ground and that we are not close to any other node, we keep the movement simulation for the current direction until the character stalls by presumably colliding against any obstacle or wall. We check this in the FindClosestMovement() function by comparing the current position with the other simulated positions, if any of them are close to the current position we assume that the character has stopped and the simulation at that direction ends, otherwise we keep the movement simulation with the new position and repeat the same steps.
+When the simulation has ended, all the new positions on ground will be either created as a waypoint node or connected to the closest waypoint node. We set a minimum distance “GROUND_DISTANCE” for each simulated position from its closest node and only if is within range we might connect it to the closest node, otherwise we have a new potential waypoint node. We need to pass three more tests before a new waypoint node is created. The first test is to use the shapecasting function of the physics system to check there are no collisions with the shape of the character controller from a starting to an ending point. The second test is the cliff control which prevents any position on the surface getting too close to a cliff. We have empirically set a distance higher enough from the ground that could be considered a steep slope and not just a stair or an inclined surface. The third test is the penetration control which the physics engine performs in order to check that the character controller is not “slightly” penetrating any surface (i.e. a wall)
+
+```cpp
+std::optional<Vector3<float>> collision, collisionNormal;
+ActorId actorId = gamePhysics->ConvexSweep(
+	mPlayerActor->GetId(), start, end, collision, collisionNormal);
+if (!collision.has_value() || actorId != INVALID_ACTOR_ID)
+{
+    if (!Cliff((*itMove).first.GetTranslation()) &&
+	!CheckPenetration(mPlayerActor->GetId(), (*itMove).first.GetTranslation()))
+    {
+	PathingNode* pNewNode = new PathingNode(
+	GetNewNodeID(),INVALID_ACTOR_ID, (*itMove).first.GetTranslation());
+```
+
+If it hasn’t found any collision, then we add a new pathing node to the graph, and it will add an arc of moving or falling type which connects the new created node with the starting node if its length is within a minimum and a maximum specified range. The arc will also include the interpolated transitions and weights.
+In case that the new simulated position is within the established minimum distance range and very close to the node we want to connect with, then we only need to pass the shapecasting test in order to add an arc of moving or falling type which connects the current node with the closest node that we have found. Again, they must be within a specific range and the transition with their interpolations will be added as well.
+
+During the movement simulation, the physics collisions are temporally activated in order to detect the items such as weapon, ammo, armor or health, and the triggers, such as teleporter or jumppad that the character controller can come across on the ground. It is implemented in the QuakeAIManager delegate function PhysicsTriggerEnterDelegate which stores a list of actors’ positions that will be processed right after the movement simulation. Basically, it searches for the closest node for each item or actor and if their bounding boxes are intersecting then we identify it as actor node. In addition, we have stored the trigger actors separately in order to handle them distinctively, as we will describe in the following sections.
+
+• Jumppad simulation. A jumppad is a structural element that allows a character controller to reach higher parts of the level by being quickly launched upward. In the trigger actor node list, we take the trigger push actors and simulate them as jumps in direction to the jumppad targets.
+
+```cpp
+if (pItemActor->GetComponent<PushTrigger>(PushTrigger::Name).lock())
+{
+   std::shared_ptr<PushTrigger> pPushTrigger = 
+pItemActor->GetComponent<PushTrigger>(PushTrigger::Name).lock();
+
+   pClosestNode->RemoveArcs();
+   triggerNodes[pClosestNode] = pItemActor->GetId();
+   SimulateTriggerPush(pClosestNode, pPushTrigger->GetTarget(), graph);
+}
+```
+
+Any jumppad push force is proportional to the distance between the ground node position and the target destination. We set up the physics system with the character controller placed on the ground node in direction to the target and then apply the jump force. The next step is to simulate the gravity force acting against the jump force as it would happen in the game. 
+
+```cpp
+gamePhysics->Fall(mPlayerActor->GetId(), fall);
+gamePhysics->Move(mPlayerActor->GetId(), jump);
+gamePhysics->Jump(mPlayerActor->GetId(), jump);
+gamePhysics->OnUpdate(mSimulationStep);
+```
+
+Finally, if we land on a node that isn’t the jumppad actor, we add a new arc of pushing type indicating the goal node, the weight measured as time that it took to reach the goal, and the transitions.
+
+```cpp
+//we store the jump if we find a landing node
+PathingNode* pEndNode = graph->FindClosestNode(transform.GetTranslation());
+if (pNode != pEndNode)
+{
+   if (pEndNode != NULL && pNode->FindArc(pEndNode) == NULL)
+   {
+        if (pEndNode->GetActorId() == INVALID_ACTOR_ID || 
+            pNode->GetActorId() != pEndNode->GetActorId())
+        {
+            PathingArc* pArc = new PathingArc(GetNewArcID(), AT_PUSH, pEndNode, totalTime);
+```
+
