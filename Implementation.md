@@ -229,6 +229,75 @@ if (Length(pEndNode->GetPosition() - transform.GetTranslation()) <= PATHING_DEFA
 
 At this point we have completed the waypoint graph for pathfinding, but we still need to compute visibility data, create transitions and group nodes in clusters. 
 
+```cpp
+//map generation via physics simulation
+void QuakeAIManager::CreatePathingMap(ActorId playerId, 
+const PathingNodeVec& pathingNodes, std::shared_ptr<PathingGraph>& graph)
+{
+   // we obtain visibility information from pathing graph 
+   SimulateVisibility(graph);
+   // create transitions associated to closest node
+   CreateTransitions(graph);
+   // we group the graph nodes in clusters
+   CreateClusters(graph, MAX_CLUSTERS);
+	
+   GameLogic::Get()->GetAIManager()->SaveGraph(
+	FileSystem::Get()->GetPath(ToString(levelPath.c_str())), graph);
+```
+
+We simulate visibility by raycasting every node with others, and we only add nodes in the visible list if the raycast hasn’t detected any collision. Although it is desirable to apply multiple raycasting and know which parts are visible in the node, we have only applied a single raycast due to time/space limitations and also not overcomplicate it. As algorithm is very time-consuming, since it has to raycast each pair of nodes from the entire level, we cast multiple rays concurrently. 
+
+```cpp
+Concurrency::parallel_for_each(
+   begin(graph->GetNodes()), end(graph->GetNodes()), [&](auto& node)
+{
+   PathingNode* visibleNode = node.second;
+   Vector3<float> end = visibleNode->GetPosition() +
+       (float)mPlayerActor->GetState().viewHeight * Vector3<float>::Unit(AXIS_Y);
+
+   std::vector<ActorId> collisionActors;
+   std::vector<Vector3<float>> collisions, collisionNormals;
+   gamePhysics->CastRay(
+        muzzle, end, collisionActors, collisions, collisionNormals);
+```
+
+Each arc in the graph has a list of transition positions that can’t be realistically processed for visibility since there are hundreds of millions of pair transition combinations. For this reason, the function CreateTransitions simplifies the transition visibility by associating every transition position with its nearest node. The drawback is that it doesn’t represent exactly the same position, especially if the transition is on air, which could cause inaccuracy when calculating players visibility. Further memory optimizations that we haven’t yet implemented could be representing the transition as simple equation instead of a list of 3D points.
+
+Clustering is the last step in which the function CreateClusters run the K-Means algorithm with an estimated number of clusters distributed uniformly throughout the waypoint graph. Although it gives us robust results, the map editor tool should also allow us to manually change the cluster grouping so that the user can make adjustments for improving the decision-making exploration. For example, enclosed areas with structural elements are better represented using multiple clusters with fewer nodes, whereas open spaces would only require of few clusters including more nodes.
+
+```cpp
+   //Running K-Means Clustering
+   unsigned int iters = 100;
+   KMeans kmeans(totalClusters, iters);
+   kmeans.Run(points);
+
+   std::map<unsigned int, PathingNodeVec> clusterNodes;
+   for (Point point : points)
+   {
+      PathingNode* pathNode = graph->FindNode(point.GetId());
+      pathNode->SetCluster(point.GetCluster());
+
+      clusterNodes[pathNode->GetCluster()].push_back(pathNode);
+   }
+```
+
+After we have constructed the map with clusters, we need to assign to each cluster a representative node which usually is the center. However, for the decision-making is very important to explore nodes with greatest visibility to maximize the possibilities of action. Therefore, we have added the most visible node for each cluster along with the actors which are within the cluster.
+Cluster precomputing consists on creating a cluster graph in which each pathing node finds the optimal way to reach each accessible cluster for any movement type, in our context for both running and jumping actions. We use the Dijkstra pathfinding function provided by the game engine which is the most expensive pathfinding algorithm but it always finds the most optimal path. We didn’t use the popular pathfinding algorithm A* (AStar), which is faster at finding the absolute cheapest path and uses a heuristic function to guarantee that A* finds the optimal solution. However, the A* algorithm wouldn’t find the optimal path in our game since the heuristic function is based on the distance to the goal pathing node and that is misguiding when there are teleporters on the map.
+Aside from path clustering, each pathing node tries to find all the item actors, calculates the optimal path to reach each one of them for any movement type (running and jumping), and adds them in the pathing node as pathing actor. In summary, we have precomputed and saved paths to every cluster and actor from every node for jumping and moving actions by running in parallel the Dijkstra pathfinder.
+
+```cpp
+Concurrency::parallel_for_each(
+   begin(graph->GetNodes()), end(graph->GetNodes()), [&](auto& node)
+{
+   PathingNode* pathNode = node.second;
+
+   ClusterPlanMap clusterPlans;
+   //add cluster transitions with jumps and moves
+   graph->FindPathPlans(pathNode, searchClusters, clusterPlans);
+```
+
+**_Decision-making  phase_**. The sense-think-act cycle is separated distinctively in two main classes QuakeAIManager and QuakeAIView.
+
 
 
 
