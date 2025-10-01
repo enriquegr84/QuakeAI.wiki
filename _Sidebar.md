@@ -1,5 +1,9 @@
 * [Home](https://github.com/enriquegr84/QuakeAI/wiki)
 
+**Introduction**
+
+* [Introduction](https://github.com/enriquegr84/QuakeAI/wiki/Introduction)
+
 **Artificial Intelligence**
 
 * [Overview](https://github.com/enriquegr84/QuakeAI/wiki/Overview)
