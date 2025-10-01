@@ -41,6 +41,7 @@ We have stated the importance of precomputed pathfinding data, which is carried 
 The last piece of information that the decision-making process needs is visibility. We emphasize the importance of being precalculated instead of raycasting it in real time which would take way more time and will heavily limit the actions that decision-making system can explore. The visibility preprocessing consists on raycasting every single node against the rest of nodes which will be stored only if they are visible. This way, the decision-making has faster accessibility to visibility information and depending on the map size it can take even more memory space than clustering pathing. For cluster pathfinding we only need to store the path to the other clusters in the map, whereas for visibility we store individually for each visible node. Since the difference is quite significant in terms of memory for loading, storing and accessing the data, it is important to analyze and perform optimizations. In the following picture, we have selected a node which is highlighted in red and it shows which nodes are not visible as transparent.
 
 <img width="886" height="545" alt="image" src="https://github.com/user-attachments/assets/b4fa70b0-bcbd-4e92-b2e1-6d75ee0e734d" />
+
 https://youtu.be/8L9V48MR_KU
 
 Now we need to study the impact of this new waypoint system in terms on processing, memory and disk usage. We have serialized the result of the AI map processing which is the most optimal way for saving space and loading times, and for a relatively small sized map it has been created a 117MB file with the full map preprocessing, clustering, pathing and visibility simulations. There are always optimizations that we can come up to reduce its size but if we compare with nowadays videogames data size, it is acceptable. 
@@ -50,3 +51,35 @@ In order to load the file in memory, it will consume about 2.5 GB RAM which is v
 
     - _Sensing_. The game agent must have information about the current state of the world to make good decisions and to create action upon those decisions. The game has partial observability which means that the environment is not fully visible, and each character only knows from what it can be seen, heard or predicted. We have implemented the agent’s self-awareness of the virtual environment in which we analyze information based on the agent’s current beliefs, what it can perceive through the stimulus interpreter i.e. collision events or audio feedback, and what agent guesses about the other agent’s intentions. 
 All that information is represented in the following structs, which contain crucial information as when the items are going to be respawn and what the player is guessing about the state of the opponent (health, armor, weapons, etc.). As we have explained, the communication of the players view is asynchronous, so it is necessary to introduce synchronization mechanism such as mutex, to ensure that the decision-making asynchronous process and the AI agent process are updating the AI data correctly.
+
+```cpp
+struct PlayerGuessView
+{
+   bool isUpdated;
+
+   PlayerData data;
+   PlayerData simulation;
+
+   //known game items and its respawning time in sec that the player is aware of
+   std::map<ActorId, float> items;
+   std::map<ActorId, std::map<ActorId, float>> guessItems;
+
+   std::map<ActorId, PlayerData> guessPlayers;
+   std::map<ActorId, PlayerData> guessSimulations;
+};
+
+struct PlayerView
+{
+   bool isUpdated;
+
+   PlayerData data;
+   PlayerData simulation;
+
+   //known items and its respawning time in sec that the player is aware of
+   std::map<ActorId, float> gameItems;
+
+   std::map<ActorId, PlayerGuessView> guessViews;
+};
+```
+Modelling how the players predict the items’ availability or what is opponent’s state based on their perceptions and beliefs is a rather complicated task. For simplicity, we always take the outcome from the decision-making process to predict what the other player is going to do. This will be only updated to the player’s belief if it is outdated (in other words, it doesn’t have any other plan ongoing).  As it is right now, the decision-making guessings are not reliable enough for constantly updating guessing plans. That is the reason we have decided only to update a new plan when the old one is outdated which makes the character behave more stable. Of course, that is not ideal, and we need to implement a better prediction system. Overall, we need to create a more robust and intelligent system for accurate predictions that separates what the player is guessing about the other player and what we think that the other player is guessing about us. As we have shown, we have defined the required data structs and implemented two decision-making functions for both players guessing and players decision. However, the real-time restrictions won’t allow us to have them both executed, and so we have simplified the problem in one decision-making call in which we take the player’s decision and assign it to what the other player is guessing about us.
+There are occasions in which perfect information is updated in the player’s belief which happens when the current beliefs don’t match with what is seen or perceived by the player. As well, for simplicity, both players have perfect information about the state of the items around the map. Again, that is not ideal, and it is mandatory to create a better prediction system based on perceptions and guessing rather than abusing of perfect information or using knowledge that the agent is not supposed to know since this will create disbelief on the NPCs intelligent behavior. Thus, it would be of great help to have assistant tools for visualizing and debugging purposes.
