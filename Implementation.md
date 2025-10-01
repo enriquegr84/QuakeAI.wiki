@@ -60,3 +60,23 @@ ToWideString(Settings::Get()->Get("selected_world")) + L"/map.bin";
    GameLogic::Get()->GetAIManager()->SaveGraph(
 FileSystem::Get()->GetPath(ToString(levelPath.c_str())), graph);
 ```
+
+We create the waypoint map according to the character controller physic system. At every simulation step. It simulates character actions such as move, jump or fall that can create new waypoints nodes in the open set for further analysis. As the name suggests, the open set are nodes on the ground added during the move simulation that will be processed later, and the closed set are used to keep track of the already processed nodes. 
+
+```cpp
+while (!mOpenSet.empty())
+{
+	// grab the candidate
+	PathingNode* pNode = mOpenSet.front();
+SimulateMove(pNode, graph);
+
+	// we have processed this node so remove it from the open set
+	mClosedSet.push_back(pNode);
+	mOpenSet.erase(mOpenSet.begin());
+}
+```
+
+All the simulations are updated at 60 Hertz (0.0166 milliseconds) and performed exactly the same way as the character would do in-game. We have decomposed the simulations in different game actions:
+
+•	Movement simulation. From the open list we take a new node to process. We set up the physics world with the character controller placed at the node position and simulate the movement in all directions. 
+If the physics system doesn’t detect that the character is on the ground, we simulate the character falling in the current direction until we touch the ground or the simulation time expires. If the character controller has landed on ground, we continue the movement simulation otherwise we skip it. Notice that we have a vector which stores all the positions during the simulation and only when player is on ground it takes the interpolation. That is because in QuakePhysic class, the character controller is uniformly updated in 4 steps (60 Hertz / 4) and that creates interpolated positions from which we will only take on ground positions for further processing.
