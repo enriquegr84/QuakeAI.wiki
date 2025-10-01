@@ -384,3 +384,192 @@ UpdatePlayerGuessView(pPlayerActor->GetId(), playerGuessView, isPlayerGuessUpdat
 ```
 
 <ins>_Thinking_</ins>. The runtime decision-making is an asynchronous process which is being continuously executed for each player with the current state and beliefs.  There are four asynchronous processes implemented in QuakeAIManager and only two of them are being executed in parallel (one per NPC), that is, if both players are not seeing each other it will be executed both guessing processes, otherwise it will be executed the decision processes.
+
+```cpp
+Concurrency::create_task([&]
+{
+        //guessing decision making
+	QuakeAIManager* aiManager = dynamic_cast<QuakeAIManager*>(mAIManager);
+        aiManager->RunHumanGuessing();
+});
+Concurrency::create_task([&]
+{
+	//aware decision making
+	QuakeAIManager* aiManager = dynamic_cast<QuakeAIManager*>(mAIManager);
+	aiManager->RunHumanAwareDecision();
+});
+```
+
+The guessing runtime process checks first if the players’ current position is close to what the players guessing is thinking about the players current position (either IsCloseHumanGuessing or IsCloseAIGuessing method). Currently we have only checked their position but we need to compare the other states so we can run either a single decision-making instance for both player and guessing player, or we run in two separated times the decision-making. One for the player guessing and the other for the current player. Also, it is worth noting that the separated decision-making takes longer time to be executed, that is why we prioritize to run single decision-making process.
+We have already explained that our decision-making algorithm consists on simultaneous simulations between the players in which they try to apply their best policy for winning. The single decision-making processes operate the same way and are optimized to be able to run about 3 or 4 times per second. We manage to do it by reducing the surrounding cluster exploration, available items exploration and parallelizing the simulations as they can run independently. We can describe this process in the following steps:
+
+• Initialization. We get the evaluated player status (health, armor, weapon and ammo), and the player plan (pathing nodes, weapon target and selected weapon). On the other hand, we also have the other player guessing status and plan, as well as excluding items that presumably have taken. As average, this algorithm takes 0.3 seconds to be successfully executed, and that is the time we initially need to advance from the current player’s plan. This is important because the decision-making will give us an accurate result taking into account the first 0.3 seconds of actions from the player.
+
+```cpp
+//we need to advance the players path plan total time exactly what it takes the decision making algorithm to be executed (in sec)
+PlayerView playerSimulation = playerView;
+playerSimulation.data.planWeight = 0.3f;
+playerSimulation.data.planWeight += playerPathWeightOffset;
+playerSimulation.data.plan.weight = playerPathWeightOffset;
+UpdatePlayerState(playerSimulation);
+
+//we need to advance the opponents path plan total time only to the otherplayer's arc target position
+PlayerGuessView aiGuessSimulation = aiGuessView;
+aiGuessSimulation.data.planWeight = 0.f;
+aiGuessSimulation.data.planWeight += aiGuessPathWeightOffset;
+aiGuessSimulation.data.plan.weight = aiGuessPathWeightOffset;
+UpdatePlayerGuessState(aiGuessSimulation);
+```
+
+We also need to pass to the decision-making algorithm the state of the items which the player is guessing from the virtual world. As mentioned before, we take perfect information to make things easier but also it needs to be updated with the players’ beliefs about what might have been already taken. 
+
+```cpp
+// update the guess items from the world
+// for the time being is perfect information to make things easier
+std::map<ActorId, float> gameItems = playerView.gameItems;
+
+// update the items which are guessed to be taken
+for (auto const& aiGuessItem : aiGuessView.items)
+   if (gameItems.at(aiGuessItem.first) == 0.f)
+gameItems[aiGuessItem.first] = aiGuessItem.second;
+
+gameDecision.evaluation.playerGuessItems = gameItems;
+gameDecision.evaluation.playerDecisionItems = gameItems;
+```
+
+• Evaluation. The most challenging part of the decision-making is how to optimally explore all the players’ actions within a limited time space (around 0.3 seconds).  If we were to brute-force all the possibilities, it would give us many combinations which are unmanageable for the runtime algorithm. That is why we have implemented a set of functions which build paths to surrounding clusters and item actors.
+
+```cpp
+void BuildPlayerPath(const AIAnalysis::PlayerSimulation& playerSimulation…);
+void BuildExpandedPath(std::shared_ptr<PathingGraph>& graph…);
+void BuildExpandedActorPath(std::shared_ptr<PathingGraph>& graph…);
+bool BuildPath(std::shared_ptr<PathingGraph>& graph, 
+PathingNode* clusterNodeStart, PathingNode* otherClusterNodeStart…);
+bool BuildLongPath(std::shared_ptr<PathingGraph>& graph…);
+bool BuildLongestPath(std::shared_ptr<PathingGraph>& graph…);
+```
+
+The BuildPath function takes the closest clusters, most of them reachable by running and some of them by jumping from each player, and determine using parallel loops the area of visibility, that is which nodes are visible from each player’s area. The decision-making does explore clusters which are visible from each player’s evaluation area and that is around one hundred nodes closer to the player or further away if there aren’t any visible nodes at close range. This is a key part for effective evaluation since we are only exploring visible nodes from each player’s zone that could also be further expanded. Take a look how the pathing cluster code is created:
+
+```cpp
+ unsigned long long pathingClusterCode = 
+(unsigned long long)pathingCluster->GetType() << 60 | 
+(unsigned long long)clusterNodeStart->GetId() << 46 |
+(unsigned long long)pathingClusterNodeEnd->GetId() << 32 | 
+(unsigned long long)pathingCluster->GetType() << 28 |
+(unsigned long long)pathingClusterNodeEnd->GetId() << 14 | 
+(unsigned long long)pathingClusterNodeEnd->GetId();
+```
+
+It has two parts, the starting pathing cluster and the ending pathing cluster, in this case it ends in the same node from the starting pathing cluster. But as we can see in the function BuildExpandedPath, it is also possible to expand to a different ending pathing cluster.
+
+```cpp
+BuildExpandedPath(graph, maxPathingClusters, otherClusterNodeStart,
+otherClusterPaths, otherClosestClusterPaths, otherClusterPathings, 
+otherClusterNodePathPlans);
+
+BuildExpandedPath(graph, maxPathingClusters, otherClusterNodeStart,
+otherClusterPaths, otherClosestClusterPaths, otherClusterPathings, 
+otherClusterNodePathPlans);
+```
+
+The idea of expanding to a second pathing cluster is that we take a set of surrounding nodes from the ending node so we can have more pathing combinations for evaluation and not just single linear paths from one point to another. As always, we must limit the number of candidates due to runtime constraints.
+If we have built any path, then we can proceed with actors’ evaluation which is done by the BuildActorPath function for each player’s action type, jumping and running. One of the critical challenges that we have faced is how to effectively collect the items around the player in any given trajectory that is from the player starting node to the actor cluster destination. This indicates that there is a need to have a function which searches items in a limited time frame aligned with the actor cluster goal. As we can see, we don’t need to brute force all items’ combinations and most of them can be pruned since we only need to take into consideration the items which are relatively close to the actor cluster target. Depending on the importance of the item we calculate the time frame using the following code (in this case weight refers to the extra time that a specific item can add to reach an actor cluster target).
+
+```cpp
+std::vector<ActorId> searchActors;
+game->GetAmmoActors(searchActors);
+game->GetWeaponActors(searchActors);
+game->GetHealthActors(searchActors);
+game->GetArmorActors(searchActors);
+
+std::map<ActorId, float> searchItems;
+for (ActorId actor : searchActors)
+   searchItems[actor] = 0.f;
+CalculateWeightItems(playerDataIn, searchItems);
+```
+
+FindPathPlans uses the AIFinder class in which we have implemented AStar pathfinder only for actor nodes. This algorithm explores all the pathing actors and combines pathing trajectories which are within the weight (or time frame) indicated for the item actor which is being evaluated. The cost will be calculated from all the actors’ trajectories with the new actor, then we check whether the trajectory of this new actor along with the item weight is lower to add this new pathing actor trajectory in the open set for further evaluation.
+
+```cpp
+class AIFinder;
+
+AIPlanNode* pPlanToCompare = mNodes[pActorToEvaluate->GetActor()].front();
+float costForActorPlan = pPlanToCompare->GetWeight() + 
+   searchItems.at(pActorToEvaluate->GetActor());
+
+// figure out the cost for this route through the node
+float costForThisPlan = planNode->GetWeight() +
+   planNode->CalculatePathCost(planNode->GetPathingActor()->GetTarget(), pActorToEvaluate);
+if (costForThisPlan > costForActorPlan)
+   continue;
+
+AddToOpenSet(planNode->GetPathingActor()->GetTarget(), pActorToEvaluate, planNode);
+```
+
+Once we have gathered all the possible actor path plans, we need to limit the number of plans which will be selected for simulations. Each selected player’s clusters for evaluation can have only one actor path and we will make sure that it contains actors that the player can take and that it has the best heuristic for that cluster. In case that the actor path is not among the evaluated clusters we add it, once we have validated the items worth, as a new actor and cluster pathing. It is worth noting that we have also added the cluster path offset in the calculation since the evaluation of the actor path starts with the node right after the offset. Also, the evaluation of each actor’s path is performed in parallel.
+
+```cpp
+std::map<PathingActorVec, float> actorsPathPlans;
+FindPathPlans(clusterNodeStart, searchItems, actorsPathPlans, actionType);
+
+Concurrency::parallel_for_each(
+begin(actorPaths), end(actorPaths), [&](auto const& actorPath)
+{
+   std::map<ActorId, float> actors;
+   PathingArcVec actorPathPlan = clusterPathStart;
+   float actorPathWeight = clusterPathWeight - clusterPathOffset;
+```
+
+If we have successfully created any actor path plan, we will proceed to expand the closest actor path to the player position using the function BuildExpandedActorPath. It is very important to have expanded pathing clusters around close items, especially if they are important as it will have a big impact on performance.
+In case that the BuildPath hasn’t found any path worth evaluating then we try it with the BuildLongPath function which as its name suggests it will build longer paths starting from clusters close to the first BuildPath range that will reduce the number of candidates which has been inspected previously. It does the same operation as BuildPath so I won’t describe it again. Finally, if the BuildLongPath doesn’t find any visible cluster then we call a third function BuildLongestPath which will directly add longests clusters for evaluation without checking visibility. From this point, we will call BuildActorPath for jumping and running actions, but we won’t expand them. As we have done in BuildActorPath, the plan offsets need to be added to each cluster path plan as well.
+
+```cpp
+// adding pathing offset to clusters path
+if (playerPathPlanOffset.size())
+   for (auto& clusterNodePathPlan : clusterNodePathPlans)
+      for (auto it = playerPathPlanOffset.rbegin(); it != playerPathPlanOffset.rend(); it++)	
+          clusterNodePathPlan.second.insert(clusterNodePathPlan.second.begin(), *it);
+```
+
+• Simulation. Up until this point, we have processed all the clusters of interest for each player, and we are ready to run the simulation. It consists on parallel execution for each player’s cluster pathing (it could also be actor pathing) with simultaneous actions in which one player traverse in discrete steps alternating with the other player’s discrete steps. There is an initial offset which each player needs to advance to correctly initialize the players position in the Simulation function. The offset is advanced (or removed) from actor pathing plan so we calculate which items can be taken along the way for each player and if there is a conflict in any item, it will be taken for the first one to get there. After it we can update the player’s inventory in PickupItems function. 
+
+```cpp
+std::map<ActorId, float> pathActors;
+std::map<ActorId, float>::const_iterator itActor;
+for (itActor = playerActors.begin(); itActor != playerActors.end(); itActor++)
+{
+   if (CanItemBeGrabbed((*itActor).first, (*itActor).second, playerData, gameItems))
+   {
+       if (otherPlayerActors.find((*itActor).first) != otherPlayerActors.end())
+       {
+           if (!CanItemBeGrabbed((*itActor).first, (*itActor).second,   otherPlayerData, gameItems) || 
+               otherPlayerActors.at((*itActor).first) >= (*itActor).second)
+          {
+               pathActors[(*itActor).first] = (*itActor).second;
+          }
+       }
+       else pathActors[(*itActor).first] = (*itActor).second;
+    }
+}
+playerData.plan.ResetPathPlan(playerPathPlan);
+PickupItems(playerData, pathActors, gameItems);
+```
+
+Visibility is an important factor for the decision-making to choose the right weapon depending on players distance and ammo availability. We must determine which one has the longest path and then splits each player’s visibility data in fixed weight step (in seconds) until it reaches the longest path weight. Notice that during the simulation, the visibility distance between both players may vary and that is why we need to calculate the visibility distance as average in multiple steps.
+CalculateVisibility function will take the longest path plan as the main path for simultaneous move. Likewise, this function will advance the offset for each player and will move alternatively each player’s transition positions at every weight step. If the current evaluated player is on ground, then we update the visibility distance, height and time. Otherwise, we are not interested because it is not allowed shooting while being in air. There is also a time limit in which if we surpass 3 seconds then we stop calculating visibility as any time further is likely to be an unrealistic simulation. Finally, we also need to consider the case in which we have reached the final nodes for each player which are visible to each other, but the visibility time is too short. For that, we have added minimum visibility time (or weight).
+
+```cpp
+if (transitionNodes[index]->IsVisibleNode(otherTransitionNodes[otherIndex]))
+{
+   //lets check that we are in the visibile time frame
+   if (visibilityIt != playerVisibility.end() && visibilityIt->first >= playerVisibleTime)
+   {
+       visibilityIt->second.moveDistance += Length(otherTransitionPositions[otherIndex] - transitionPositions[index]) * currentWeight;
+       visibilityIt->second.moveHeight += (transitionPositions[index][AXIS_Y] - otherTransitionPositions[otherIndex][AXIS_Y]) * currentWeight;
+       visibilityIt->second.moveTime += currentWeight;
+   }
+}
+```
+
+Next, we use visibility information to calculate the inflicted damage from both players with their available weapons in the CalculateDamage function. We make sure that the weapon is either available or already taken by the player, then we advance the weight (or time) until the moment it can be used, for example, if the player is switching the weapon it takes 0.5 secs. As we know, every weapon has their own specifications that is, the gauntlet and the lightning gun has a limited attack range, the machine gun and the shotgun has some deviation degrees which makes the bullets or pellets spread, and projectile weapons such as rocket launcher, grenade launcher and plasma gun are more effective to specific range distances, particularly the rocket launcher is better used in high grounds. With all this data, we can now calculate the total shot count for each average distance and therefore how much damage it causes.
