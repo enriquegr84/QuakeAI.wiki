@@ -405,14 +405,16 @@ We have already explained that our decision-making algorithm consists on simulta
 • Initialization. We get the evaluated player status (health, armor, weapon and ammo), and the player plan (pathing nodes, weapon target and selected weapon). On the other hand, we also have the other player guessing status and plan, as well as excluding items that presumably have taken. As average, this algorithm takes 0.3 seconds to be successfully executed, and that is the time we initially need to advance from the current player’s plan. This is important because the decision-making will give us an accurate result taking into account the first 0.3 seconds of actions from the player.
 
 ```cpp
-//we need to advance the players path plan total time exactly what it takes the decision making algorithm to be executed (in sec)
+//we need to advance the players path plan total time exactly what it takes 
+//the decision making algorithm to be executed (in sec)
 PlayerView playerSimulation = playerView;
 playerSimulation.data.planWeight = 0.3f;
 playerSimulation.data.planWeight += playerPathWeightOffset;
 playerSimulation.data.plan.weight = playerPathWeightOffset;
 UpdatePlayerState(playerSimulation);
 
-//we need to advance the opponents path plan total time only to the otherplayer's arc target position
+//we need to advance the opponents path plan total time only to the 
+//otherplayer's arc target position
 PlayerGuessView aiGuessSimulation = aiGuessView;
 aiGuessSimulation.data.planWeight = 0.f;
 aiGuessSimulation.data.planWeight += aiGuessPathWeightOffset;
