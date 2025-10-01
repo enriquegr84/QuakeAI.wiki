@@ -298,7 +298,89 @@ Concurrency::parallel_for_each(
 
 **_Decision-making  phase_**. The sense-think-act cycle is separated distinctively in two main classes QuakeAIManager and QuakeAIView.
 
+<ins>_Sensing_</ins>. The QuakeAIManager class is designed to control the AI logic of the game. In this class we define the agent’s beliefs and implement their self-awareness in the virtual world, what it perceives through the stimulus interpreter and what it guesses about the game state and other player intentions. This class manages such information in the PlayerView and PlayerGuessView structs.
 
+```cpp
+struct PlayerGuessView
+{
+   bool isUpdated;
+   PlayerData data;
+   PlayerData simulation;
+   std::map<ActorId, float> items;
+   std::map<ActorId, std::map<ActorId, float>> guessItems;
+   std::map<ActorId, PlayerData> guessPlayers;
+   std::map<ActorId, PlayerData> guessSimulations;
+};
 
+struct PlayerView
+{
+   bool isUpdated;
+   PlayerData data;
+   PlayerData simulation;
+   std::map<ActorId, float> gameItems;
+   std::map<ActorId, PlayerGuessView> guessViews;
+};
+```
 
+We have developed a guessing system that manages information about the current players and what the players are guessing about the other players’ plans. Whether it is guessed or not, they inform about the players state, their current pathing plan, targets to attack, weapons to use and items to take. This information is updated in the OnUpdate method of the QuakeAIManager class, and it carries out the guessing process for every character by using perfect information about the game items state, as well as the decision-making output for predicting what the opponent is going to do. As we have discussed, it is not desirable to use perfect information, and it needs to be improved since we certainly have a fitting environment for doing research. For example, this problem could be tackled using probabilistic models to make predictions and AI expert systems that deal with uncertainty. 
 
+The OnUpdate method updates the current plan and items state for each player in real-time, that is, we advance the pathing plan at the elapsed time of the game loop.
+
+```cpp
+PlayerView playerView; 
+GetPlayerView(pPlayerActor->GetId(), playerView);
+playerView.data.planWeight += deltaMs / 1000.f;
+
+//update player items
+UpdatePlayerItems(pPlayerActor->GetId(), playerView);
+UpdatePlayerView(pPlayerActor->GetId(), playerView, playerView.data.planWeight);
+```
+
+Next, we update the guessing player from the current player view. For doing so, we always check if there is any update (or simulation) from the decision-making process which has the most up-to-date guessing data. Note that we also check if the current guessing path is empty in order to update the guessing data with the decision-making simulation. This is a simple mechanism to ensure that we have consistent updates for the players’ guessing and we are not changing to different guessing plans frequently. The current policy to update with the first plan is not optimal and we should implement a better prediction system for long-term guessing plans. This is important because the guessing data is how the player predicts the opponent’s intention and if it is not consistent then our player will behave without any clear plan. Afterward, we update what the guessing player is guessing about our character which is also provided by the decision-making process.
+
+```cpp
+PlayerGuessView& playerGuessView = playerView.guessViews[pOtherPlayerActor->GetId()];
+bool isPlayerGuessUpdated = playerGuessView.isUpdated;
+if (playerGuessView.isUpdated)
+{
+   playerGuessView.isUpdated = false;
+
+   if (playerGuessView.data.plan.path.empty())
+       playerGuessView.data = playerGuessView.simulation;
+
+   if (playerGuessView.guessSimulations[pPlayerActor->GetId()].plan.id != -1)
+       playerGuessView.guessPlayers[pPlayerActor->GetId()] = 
+```
+
+The update check items that both guessing players presumably have picked up. If any player finds out that any item which is supposed to be taken is still available, then immediately distrusts the guessing plan and reset it with perfect information about the other player’s state. Again, this is not desirable, and we need to work on a prediction plan. We perform a visibility test between players, if both can see each other, then we reset their guessing items, update their guessing plans with their current real state and run right away the awareness decision-making. In other case, we check for both guessing players whether the guessing items have been reset or if the player can see the other guessing player when it was not supposed to. If any of the checking is true, it means that their guessing plan must be distrusted and their guessing items as well as their guessing state shall be reset. In other cases, we continue with the same guessing plan, update the player guessing items with those items that we have taken so far and update the world item’s state in coherence with the player’s guessing items.
+
+```cpp
+PathingNode* playerNode = 
+mPathingGraph->FindClosestNode(pPlayerTransformComponent->GetPosition());
+if (playerNode)
+{
+   bool resetGuessItem = 
+   CheckPlayerGuessItems(playerNode, playerGuessView, pPlayerActor->GetId());
+
+   std::shared_ptr<TransformComponent> pOtherPlayerTransformComponent(
+      pOtherPlayerActor->GetComponent<TransformComponent>(TransformComponent::Name).lock());
+   if (pOtherPlayerTransformComponent)
+   {
+      PathingNode* otherPlayerNode = 
+         mPathingGraph->FindClosestNode(pOtherPlayerTransformComponent->GetPosition());
+      bool resetOtherGuessItem = CheckPlayerGuessItems(otherPlayerNode, playerGuessView);
+```
+
+QuakeLogic informs the QuakeAIManager about certain events such as player spawning, items taken, collisions with teleporters and jumppads. The SpawnActor method is called after a player respawns, it updates the world game items, reset the current players plans to the new position and the player guessed plans to any random position as it is unknown to other players. The other events are being handled by DetectActor method in QuakeAIManager class which will reset the player guessing plan in case that any noise is detected within a reasonably close radius, we assume that other players would notice it. In that case we reset their beliefs with perfect information about the other player current state.
+
+```cpp
+//update player guess
+UpdatePlayerGuessState(deltaMs, playerGuessView);
+UpdatePlayerGuessState(deltaMs, playerGuessView, pPlayerActor->GetId());
+
+//update guess items
+UpdatePlayerGuessItems(deltaMs, pPlayerActor->GetId(), playerGuessView);
+UpdatePlayerGuessView(pPlayerActor->GetId(), playerGuessView, isPlayerGuessUpdated);
+```
+
+<ins>_Thinking_</ins>. The runtime decision-making is an asynchronous process which is being continuously executed for each player with the current state and beliefs.  There are four asynchronous processes implemented in QuakeAIManager and only two of them are being executed in parallel (one per NPC), that is, if both players are not seeing each other it will be executed both guessing processes, otherwise it will be executed the decision processes.
