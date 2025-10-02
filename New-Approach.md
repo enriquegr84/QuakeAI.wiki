@@ -168,6 +168,6 @@ In the next video we will showcase how the AI thinking is carried out by the AI 
 
 <img width="886" height="540" alt="image" src="https://github.com/user-attachments/assets/a95e3842-0534-4da1-a38a-73bdfbe31786" />
 
-https://youtu.be/wWM7NbZX_74
+https://youtu.be/2PEELVzqX5s
 
 **_Challenging phase_**. We can only explain theoretically how to create a challenging system since we haven’t implemented anything yet and we still need to overcome game physics limitations to make the game human playable. Without getting into details, there should be a post-processing step after the game has finished in which we will analyze all recorded decision-making data along with all the events from previous game to have a good understanding of how well the human player has performed each action during the game in comparison with all the possible actions that the decision-making can foresee. An important key is that in this phase we don’t have strict time limitations, and we could explore in depth the decision-making process for an accurate assessment of the player decisions. Other skills such as aiming, reacting time and environment awareness can be computed as statistics. Finally, all the metrics calculated for the human player during the game analysis will be used to customize accordingly the AI behavior for challenging matches.
