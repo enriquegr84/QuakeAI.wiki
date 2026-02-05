@@ -1,6 +1,6 @@
 ## Bullet Physics
 
-**_Bullet Physics_** is an open source collision detection, rigid body and soft body dynamics library written in portable C++. The main task of the physics engine is to perform discrete and continuous collision detection including ray and convex sweep test. Collision shapes include concave and convex meshes and all basic primitives. The physics library also resolves collisions and other constraints, as well as providing the updated world transform for all the objects.
+Bullet Physics is an open source collision detection, rigid body and soft body dynamics library written in portable C++. The main task of the physics engine is to perform discrete and continuous collision detection including ray and convex sweep test. Collision shapes include concave and convex meshes and all basic primitives. The physics library also resolves collisions and other constraints, as well as providing the updated world transform for all the objects.
 
 ```cpp
 class BulletPhysics : public BaseGamePhysic
@@ -88,8 +88,9 @@ void BulletPhysics::AddShape(std::shared_ptr<Actor> pGameActor, btCollisionShape
 The ActorMotionState is initialized with the actor’s TransformComponent and encapsulates the world transform matrix for each unique and moveable rigid body in the scene. Bullet will internally update and apply transforms to this matrix on each step of the simulation. It can be accessed and modified using two interface methods: getWorldTransform and setWorldTransform. 
 
 
+## PhysX
 
-**_PhysX_** is an open source C++ physics library for representing three dimensional worlds made of discrete entities named actors which can in turn be composed of multiple shapes. Actors can either be static, be moved around by the user, or be moved by PhysX according to the laws of classical mechanics. PhysX dynamics simulation capability includes support for collision, joints and actuation using maximal and/or reduced coordinates. Furthermore, the world may be queried by the user using a number of different tools ranging from simple ray-casts to sweep and overlap tests.
+PhysX is an open source C++ physics library for representing three dimensional worlds made of discrete entities named actors which can in turn be composed of multiple shapes. Actors can either be static, be moved around by the user, or be moved by PhysX according to the laws of classical mechanics. PhysX dynamics simulation capability includes support for collision, joints and actuation using maximal and/or reduced coordinates. Furthermore, the world may be queried by the user using a number of different tools ranging from simple ray-casts to sweep and overlap tests.
 
 PhysX is designed to be robust, high performance, scalable, portable, as well as easy to integrate and use. These capabilities make PhysX suitable as a foundation technology for game engines and other real time simulation systems.
 
