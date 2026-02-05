@@ -295,9 +295,6 @@ Concurrency::parallel_for_each(
    graph->FindPathPlans(pathNode, searchClusters, clusterPlans);
 ```
 
-
-
-
 **_Decision-making  phase_**. The sense-think-act cycle is separated distinctively in two main classes QuakeAIManager and QuakeAIView.
 
 <ins>_Sensing_</ins>. The QuakeAIManager class is designed to control the AI logic of the game. In this class we define the agent’s beliefs and implement their self-awareness in the virtual world, what it perceives through the stimulus interpreter and what it guesses about the game state and other player intentions. This class manages such information in the PlayerView and PlayerGuessView structs.
