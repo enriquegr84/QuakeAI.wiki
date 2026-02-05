@@ -9,19 +9,14 @@ Game physics use the Newtonian physics model to simulate the motion of physical 
 Physical materials are used to define the response of a physical object when interacting dynamically with the world. After collision, the reaction depends on both properties; friction or resistance of the object that produce movement, and bounciness of the object. They are respectively known as restitution and friction coefficients which are usually expressed in a positive floating-point number. Restitution describes how bouncy is an object, static friction is used when an object is at rest on a surface, and dynamic friction is used when an object is in relative motion. The engine physics systems let us specify these coefficients on a material-by-material basis, which isn’t exactly the most accurate approach. The values can be found in the following file /Assets/Config/physics.xml:
 
 
-```cpp
-struct GraphNode
-{
-   unsigned short id;
-   unsigned short actorid;
-   unsigned short clusterid;
-
-   float tolerance;
-   Vec3Float position;
-   std::vector<ArcNode> arcs;
-   std::vector<ActorNode> actors;
-   std::vector<ClusterNode> clusters;
-   std::vector<VisibleNode> visibles;
+```xml
+<PhysicsMaterials>
+<PlayDough restitution="0.05" friction="0.9"/>
+<Normal restitution="0.25" friction="0.5"/>
+<Custome restitution="0.95" friction="0.7"/>
+<Bouncy restitution = "0.95" friction = "0.5"/>
+<Slippery restitution = "0.25" friction = "0.0"/>
+</PhysicsMaterials>
 ```
 
 The arc node has an id, a weight which is used to size the arc in terms of travelling time (in seconds), an arc type based on the game actions such as move, fall, jump, teleport or jumppad push, and a unique node to which is connected. As we mentioned, the transition has a discrete list of positions, weights and a list of nodes which represent the closest node to every position in the list and is used for checking visibility.
