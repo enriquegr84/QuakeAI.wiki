@@ -14,4 +14,4 @@
 
 * [Overview](https://github.com/enriquegr84/QuakeAI/wiki/Physics-Overview)
 * [Physics Libraries](https://github.com/enriquegr84/QuakeAI/wiki/Physics-Libraries)
-* [QuakeAI Physics](https://github.com/enriquegr84/QuakeAI/wiki/QuakeAI-Physics)
+* [Quake Physics](https://github.com/enriquegr84/QuakeAI/wiki/Quake-Physics)
