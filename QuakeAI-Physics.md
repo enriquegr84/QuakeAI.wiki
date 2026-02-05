@@ -11,7 +11,7 @@ https://youtu.be/nx_iYc7g59g
 
 We need to be aware that the way in which character controllers interact with the map geometry differs from each physics system. In order to have an appropriate collision detection and response for each physics manager, we had to specify individually which parts of the geometry can be included (either convex or patch) or ignored.
 
-```cpp
+```xml
 <Actor type="Map" resource="actors\quake\maps\bloodrun.xml">
    <PhysicsComponent>
 	<Shape>BSP</Shape>
@@ -97,3 +97,96 @@ To test the physics system, we have developed an AI agent capable of traversing 
 
 We only need the player position and rotation in order to know if there is any obstacle close to the direction we are moving. If the physics system detects a collision close enough to our player position and we have been under a specific collision distance for a short while then we decide that the AI player is stuck and therefore, we will make the AI player turn abruptly to any random direction.
 
+```cpp
+   ActorId actorId = GameLogic::Get()->GetGamePhysics()->ConvexSweep(
+	mPlayerId, start, end, collision, collisionNormal);
+   if (Length(collision - position) < 50.f)
+   {
+      mStationaryTime += deltaMs;
+      if (mStationaryTime > 100)
+      {
+	  //Choose randomly which way too look for obstacles
+	  int sign = Randomizer::Rand() % 2 ? 1 : -1;
+	  mYaw += 130.f * sign;
+      }
+   }
+   else mStationaryTime = 0;
+```
+
+- Smooth movement. In order to achieve realistic movements, we move the character randomly along the map and turning it smoothly to avoid obstacles or cliff. 
+
+<img width="767" height="344" alt="image" src="https://github.com/user-attachments/assets/2313f5da-8260-4a2c-9545-1af0dba09957" />
+
+When we are facing a close obstacle, we need to look both sides and determine in which one we are moving forward. First, we choose randomly one way to look for an obstacle, either right or left. Next, we will turn smoothly up to 90 degrees, and for each angle we will check for collisions until we meet an angle which is far enough from the minimum collision distance. If we have met any angle that surpass the minimum collision threshold, then that will be the new direction to move forward. Otherwise, we will look for an obstacle in the other direction.
+
+```cpp
+   int sign = Randomizer::Rand() % 2 ? 1 : -1;
+   for (int angle = 1; angle <= 90; angle++)
+   {
+	rotation = Rotation<4, float>(
+		AxisAngle<4, float>(Vector4<float>::Unit(YAW),
+		(mYaw + angle * sign) * (float)GE_C_DEG_TO_RAD));
+
+	atWorld = Vector4<float>::Unit(PITCH); // forward vector
+	atWorld = rotation * atWorld;
+
+	start.SetRotation(rotation);
+	end.SetRotation(rotation);
+	end.SetTranslation(mAbsoluteTransform.GetTranslationW1() + 
+		atWorld * 500.f + scale[YAW] * Vector4<float>::Unit(YAW));
+
+	collision = end.GetTranslation();
+	actorId = GameLogic::Get()->GetGamePhysics()->ConvexSweep(
+		mPlayerId, start, end, collision, collisionNormal);
+	if (Length(collision - position) > 80.f)
+	{
+		mOrientation = Randomizer::Rand() % 2 ? 1 : -1;
+		mYaw += angle * sign;
+		return;
+        }
+   }
+```
+
+As we are getting close to an obstacle, it is appreciated the smoothness in its movement as the bot turns slowly until it finds a way out. It is worth noting that although we have taken randomly any direction for avoiding an obstacle, the bot keeps turning the same direction for that obstacle. This is due to as we are turning in any direction away from the obstacle, it gets harder to the other direction finding an angle which can surpass the minimum collision threshold.
+
+<img width="710" height="304" alt="image" src="https://github.com/user-attachments/assets/2a869bd8-1db5-444d-a9ac-f1aa2871359e" />
+
+If after detecting any obstacle we couldn’t find any way out, then we let the stationary method to handle the situation. In case we haven’t detected any obstacle then we will simply move forward with a slight deviation of the current trajectory.
+
+- Cliff. How can we be sure that we are heading to a cliff? This question is very tricky because we don’t have any information about the map and we can only rely on the physics system to find out what is beneath the player by using raycasting. In order to solve the problem, we have determined empirically the angle of the ray inclination and the collision distance below the floor. The angle of inclination has been set to a value slightly ahead of looking completely down, so we can look what is ahead but not so far away to not overlook anything. The collision distance has been set to a distance higher enough that it could be considered a steep slope and not just a stair or an inclined surface.
+
+```cpp
+   Matrix4x4<float> rotation = Rotation<4, float>(
+	AxisAngle<4, float>(Vector4<float>::Unit(YAW), mYaw * (float)GE_C_DEG_TO_RAD));
+
+   Vector4<float> atWorld = Vector4<float>::Unit(PITCH); // forward vector
+   atWorld = rotation * atWorld;
+
+   Vector3<float> position = HProject(
+	mAbsoluteTransform.GetTranslationW1() + atWorld * 10.f);
+
+   Transform start;
+   start.SetRotation(rotation);
+   start.SetTranslation(position);
+   Transform end;
+   end.SetRotation(rotation);
+   end.SetTranslation(mAbsoluteTransform.GetTranslationW1() + 
+	atWorld * 10.f - Vector4<float>::Unit(YAW) * 300.f);
+
+   Vector3<float> collision, collisionNormal;
+   collision = end.GetTranslation();
+   ActorId actorId = GameLogic::Get()->GetGamePhysics()->CastRay(
+	start.GetTranslation(), end.GetTranslation(), collision, collisionNormal);
+   //Check whether we are close to a cliff
+   if (abs(collision[2] - position[2]) > 60.f)
+```
+
+Once we have detected that we are heading to a cliff, we need the AI agent to make a realistic turn and avoid falling off. In the implementation, we have applied the same solution of the movement smoothness with the difference that for each angle we cast a ray to detect the cliff threshold, and that we have set conveniently a wider view angle range. As expected, the bot turns smoothly while avoiding to fall off the cliff. The only exception is when the bot needs to turn abruptly because it is at the corner of the cliff.
+
+<img width="734" height="294" alt="image" src="https://github.com/user-attachments/assets/3bdb1385-3eed-44bb-8bfb-4ce73815efbd" />
+
+As result, we will show in the next video an AI agent capable of traversing the map randomly, turning smoothly every time it faces walls ors cliffs. Sometimes it turns abruptly, especially when it has been in a stationary position for a short while. The same game logic works for both physics engines, but we have only showcased the AI movement using PhysX as it has proven to be the best physics engine. 
+
+<img width="885" height="544" alt="image" src="https://github.com/user-attachments/assets/41505750-74c8-4955-bc1d-84f8d90a5719" />
+
+https://youtu.be/EPvRalLaDRc
